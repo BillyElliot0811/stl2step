@@ -11,8 +11,8 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí (đã đạt)**: trụ tổng quát ra đúng 1 mặt CYLINDRICAL_SURFACE, 3 ADVANCED_FACE, EDGE_CURVE ≤ 6 (kiểm tra trong cylinder-general.spec.js); thể tích lệch ≤ 0.1% với lưới ≥ 96 đoạn, ≤ 0.3% với lưới 48–64 đoạn.
 - **Phạm vi**: `annulus-browser.js`, `tests/`
 
-## [ ] 3. Giữ WASM đã nạp giữa các lần chuyển
-- **Tiêu chí**: lần chuyển thứ hai ≤ 1 giây (đo trong Playwright).  
+## [x] 3. Giữ WASM đã nạp giữa các lần chuyển
+- **Tiêu chí (đã đạt)**: lần chuyển thứ hai ≤ 1 giây (đo trong Playwright, thực tế ~0,37–0,46s), số request `oc.wasm` = 1, hỗ trợ hủy giữa chừng và phục hồi sau lỗi (`wasm-reuse.spec.js`).  
 - **Phạm vi**: `worker.js`, `app.js`, `tests/`
 
 ## [ ] 4. Xem trước STEP cạnh STL
