@@ -1,6 +1,17 @@
 /* OpenCASCADE.js 1.1.1 bindings: keep the numbered overloads in sync with oc.js. */
 'use strict';
 let busy = false;
+let cachedOc = null;
+let cachedWasmBinary = null;
+const importedScripts = new Set();
+function loadScriptOnce(...urls) {
+  const needed = urls.filter(u => !importedScripts.has(u));
+  if (needed.length > 0) {
+    importScripts(...needed);
+    for (const u of needed) importedScripts.add(u);
+  }
+}
+
 onmessage = async ({data:job}) => {
   if (!job || job.type !== 'convert' || busy) return;
   busy = true;
@@ -19,7 +30,7 @@ onmessage = async ({data:job}) => {
   const outputPath = '/out.step';
   try {
     say('Đang kiểm tra và đọc file STL…', 5);
-    importScripts('stl.js?v=20261109-sliver1');
+    loadScriptOnce('stl.js?v=20261109-sliver1');
     const tol = job.tol;
     if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < 1e-7 || tol > 1) throw new Error('Dung sai phải từ 0,0000001 đến 1 mm.');
     const parsed = STL.parse(job.buffer, Boolean(job.repairMesh));
@@ -27,7 +38,7 @@ onmessage = async ({data:job}) => {
     job.buffer = null;
     const warnings = [];
     if (parsed.skipped) warnings.push('Đã loại ' + parsed.skipped.toLocaleString('vi-VN') + ' tam giác suy biến hoặc trùng lặp.');
-    importScripts('mesh-qa.js?v=20261109-sliver1','preprocess.js?v=20261109-sliver1');
+    loadScriptOnce('mesh-qa.js?v=20261109-sliver1','preprocess.js?v=20261109-sliver1');
     if (job.fillHoles && !job.repairMesh) throw new Error('Cần bật tiền xử lý trước khi vá lỗ.');
     let preprocessing = null, inputTopology, contactCandidate = null, contactRepair = null, preIssueWarnings = [], curveIssueWarning = null;
     if (job.repairMesh) {
@@ -45,7 +56,7 @@ onmessage = async ({data:job}) => {
       if (typeof t !== 'number' || !Number.isFinite(t) || t < .001 || t > .05) throw new Error('Sai lệch sửa cạnh chạm phải từ 0,001 đến 0,05 mm.');
       if (!topologySafe) {
         say('Đang phân tích các cạnh chạm có bề dày bằng 0…', 15);
-        importScripts('contact-detect.js?v=20261109-sliver1');
+        loadScriptOnce('contact-detect.js?v=20261109-sliver1');
         contactCandidate = ContactDetection.detect(parsed.triangles,{tolerance:t,maxContacts:16});
         if (!contactCandidate.eligible) warnings.push('Các cạnh lỗi chưa thuộc nhóm có thể sửa tự động; giữ dạng mặt/vỏ.');
       }
@@ -55,72 +66,85 @@ onmessage = async ({data:job}) => {
     if (job.recoverCurves) {
       if (job.curveTolerance !== undefined && (typeof job.curveTolerance !== 'number' || !Number.isFinite(job.curveTolerance) || job.curveTolerance < 0.0001 || job.curveTolerance > 0.1)) throw new Error('Sai lệch nhận dạng phải từ 0,0001 đến 0,1 mm.');
       say('Đang nhận dạng lỗ tròn và bo cơ bản…', 18);
-      importScripts('recognize.js?v=20261109-sliver1');
+      loadScriptOnce('recognize.js?v=20261109-sliver1');
       recovered = topologySafe ? CurveRecognition.recognize(parsed.triangles,{tolerance:job.curveTolerance}) : {ok:false,reason:'Lưới còn cạnh hoặc đỉnh non-manifold sau tiền xử lý.'};
       if (!recovered.ok) {curveIssueWarning = 'Giữ mặt lưới vì chưa nhận dạng được mặt cong an toàn: ' + recovered.reason; warnings.push(curveIssueWarning);}
     }
-    say('Đang nạp bộ chuyển đổi (oc.wasm khoảng 63 MiB ở lần đầu)…', 20);
-    importScripts('oc.js');
-    // Fetch explicitly: this older Emscripten loader can leave its ready
-    // Promise pending on an HTTP/network error.
-    const controller = new AbortController();
-    const loadTimeout = setTimeout(() => controller.abort(),90000);
-    let wasmBinary;
-    try {
-      const response = await fetch(new URL('oc.wasm',self.location.href),{signal:controller.signal});
-      if (!response.ok) throw new Error('Không tải được oc.wasm (HTTP ' + response.status + '). Kiểm tra file thư viện trên máy chủ.');
-      const contentLength = response.headers.get('content-length');
-      const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
-      if (totalBytes > 0 && response.body && typeof response.body.getReader === 'function') {
-        const reader = response.body.getReader();
-        const chunks = [];
-        let receivedBytes = 0;
-        let lastReport = 0;
-        while (true) {
-          const {done, value} = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          receivedBytes += value.length;
-          const now = performance.now();
-          if (now - lastReport > 200 || receivedBytes === totalBytes) {
-            lastReport = now;
-            const mbDownloaded = (receivedBytes / (1024 * 1024)).toFixed(1);
-            const mbTotal = (totalBytes / (1024 * 1024)).toFixed(1);
-            const pct = 20 + Math.round((receivedBytes / totalBytes) * 20);
-            say('Đang tải bộ chuyển đổi: ' + mbDownloaded + '/' + mbTotal + ' MiB (' + Math.round((receivedBytes/totalBytes)*100) + '%)…', pct);
+    if (cachedOc) {
+      oc = cachedOc;
+    } else {
+      say('Đang nạp bộ chuyển đổi (oc.wasm khoảng 63 MiB ở lần đầu)…', 20);
+      loadScriptOnce('oc.js');
+      // Fetch explicitly: this older Emscripten loader can leave its ready
+      // Promise pending on an HTTP/network error.
+      if (!cachedWasmBinary) {
+        const controller = new AbortController();
+        const loadTimeout = setTimeout(() => controller.abort(),90000);
+        try {
+          const response = await fetch(new URL('oc.wasm',self.location.href),{signal:controller.signal});
+          if (!response.ok) throw new Error('Không tải được oc.wasm (HTTP ' + response.status + '). Kiểm tra file thư viện trên máy chủ.');
+          const contentLength = response.headers.get('content-length');
+          const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
+          if (totalBytes > 0 && response.body && typeof response.body.getReader === 'function') {
+            const reader = response.body.getReader();
+            const chunks = [];
+            let receivedBytes = 0;
+            let lastReport = 0;
+            while (true) {
+              const {done, value} = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              receivedBytes += value.length;
+              const now = performance.now();
+              if (now - lastReport > 200 || receivedBytes === totalBytes) {
+                lastReport = now;
+                const mbDownloaded = (receivedBytes / (1024 * 1024)).toFixed(1);
+                const mbTotal = (totalBytes / (1024 * 1024)).toFixed(1);
+                const pct = 20 + Math.round((receivedBytes / totalBytes) * 20);
+                say('Đang tải bộ chuyển đổi: ' + mbDownloaded + '/' + mbTotal + ' MiB (' + Math.round((receivedBytes/totalBytes)*100) + '%)…', pct);
+              }
+            }
+            const allChunks = new Uint8Array(receivedBytes);
+            let position = 0;
+            for (const chunk of chunks) {
+              allChunks.set(chunk, position);
+              position += chunk.length;
+            }
+            cachedWasmBinary = allChunks.buffer;
+          } else {
+            say('Đang nạp bộ chuyển đổi oc.wasm…', 30);
+            cachedWasmBinary = await response.arrayBuffer();
           }
-        }
-        const allChunks = new Uint8Array(receivedBytes);
-        let position = 0;
-        for (const chunk of chunks) {
-          allChunks.set(chunk, position);
-          position += chunk.length;
-        }
-        wasmBinary = allChunks.buffer;
-      } else {
-        say('Đang nạp bộ chuyển đổi oc.wasm…', 30);
-        wasmBinary = await response.arrayBuffer();
+          const header = new Uint8Array(cachedWasmBinary,0,Math.min(4,cachedWasmBinary.byteLength));
+          if (header.length !== 4 || header[0] !== 0 || header[1] !== 97 || header[2] !== 115 || header[3] !== 109) {
+            cachedWasmBinary = null;
+            throw new Error('oc.wasm bị hỏng hoặc máy chủ trả về nội dung khác. Hãy khôi phục đúng file thư viện.');
+          }
+        } catch (err) {
+          cachedWasmBinary = null;
+          if (controller.signal.aborted) throw new Error('Nạp bộ chuyển đổi quá 90 giây. Kiểm tra kết nối và thử lại.');
+          if (err instanceof TypeError) throw new Error('Không tải được oc.wasm. Kiểm tra kết nối và các file thư viện rồi thử lại.');
+          throw err;
+        } finally { clearTimeout(loadTimeout); }
       }
-      const header = new Uint8Array(wasmBinary,0,Math.min(4,wasmBinary.byteLength));
-      if (header.length !== 4 || header[0] !== 0 || header[1] !== 97 || header[2] !== 115 || header[3] !== 109) throw new Error('oc.wasm bị hỏng hoặc máy chủ trả về nội dung khác. Hãy khôi phục đúng file thư viện.');
-    } catch (err) {
-      if (controller.signal.aborted) throw new Error('Nạp bộ chuyển đổi quá 90 giây. Kiểm tra kết nối và thử lại.');
-      if (err instanceof TypeError) throw new Error('Không tải được oc.wasm. Kiểm tra kết nối và các file thư viện rồi thử lại.');
-      throw err;
-    } finally { clearTimeout(loadTimeout); }
-    let initTimeout;
-    try {
-      say('Đang khởi tạo bộ chuyển đổi OpenCASCADE…', 45);
-      oc = await new Promise((resolve,reject) => {
-        initTimeout = setTimeout(() => reject(new Error('Không khởi tạo được bộ chuyển đổi trong 45 giây. Hãy thử lại hoặc dùng trình duyệt khác.')),45000);
-        opencascade({
-          wasmBinary,
-          locateFile: file => new URL(file.endsWith('.wasm') ? 'oc.wasm' : file, self.location.href).href,
-          onAbort: () => reject(new Error('Bộ chuyển đổi dừng khi khởi tạo. Kiểm tra oc.js/oc.wasm hoặc thử file nhỏ hơn.')),
-          print: () => {}, printErr: () => {}
-        }).then(resolve,reject);
-      });
-    } finally { clearTimeout(initTimeout); wasmBinary = null; }
+      let initTimeout;
+      try {
+        say('Đang khởi tạo bộ chuyển đổi OpenCASCADE…', 45);
+        oc = await new Promise((resolve,reject) => {
+          initTimeout = setTimeout(() => reject(new Error('Không khởi tạo được bộ chuyển đổi trong 45 giây. Hãy thử lại hoặc dùng trình duyệt khác.')),45000);
+          opencascade({
+            wasmBinary: cachedWasmBinary.slice(0),
+            locateFile: file => new URL(file.endsWith('.wasm') ? 'oc.wasm' : file, self.location.href).href,
+            onAbort: () => reject(new Error('Bộ chuyển đổi dừng khi khởi tạo. Kiểm tra oc.js/oc.wasm hoặc thử file nhỏ hơn.')),
+            print: () => {}, printErr: () => {}
+          }).then(resolve,reject);
+        });
+        cachedOc = oc;
+      } catch (initErr) {
+        cachedOc = null;
+        throw initErr;
+      } finally { clearTimeout(initTimeout); }
+    }
     say('Đã khởi tạo bộ chuyển đổi, bắt đầu dựng hình học…', 50);
     const types = oc.TopAbs_ShapeEnum;
     function parts(shape, type, avoid = types.TopAbs_SHAPE) {
@@ -159,7 +183,7 @@ onmessage = async ({data:job}) => {
     if(job.recoverCurves && topologySafe){
       let candidate=null;
       try{
-        importScripts('strip-curves.js?v=20261109-sliver1','annulus-browser.js?v=20261115-annulus1');
+        loadScriptOnce('strip-curves.js?v=20261109-sliver1','annulus-browser.js?v=20261115-annulus1');
         candidate=AnnulusExperimental.recognize(parsed.triangles,job.curveTolerance);
       }catch(error){
         if(typeof error==='number'||error instanceof WebAssembly.RuntimeError)throw error;
@@ -177,7 +201,7 @@ onmessage = async ({data:job}) => {
     }
     if (!result && recovered && recovered.ok) {
       say('Đang dựng mặt trụ, cung tròn và fillet giải tích…', 65);
-      importScripts('analytic-builder.js?v=20261109-sliver1');
+      loadScriptOnce('analytic-builder.js?v=20261109-sliver1');
       try {
         const analytic = AnalyticBuilder.build(oc,recovered.model,keep);
         if (Math.abs(analytic.stats.volume-recovered.diagnostics.analyticVolume) > Math.max(1e-6,recovered.diagnostics.analyticVolume*1e-6)) throw new Error('Thể tích B-rep không khớp mô hình nhận dạng.');
@@ -191,7 +215,7 @@ onmessage = async ({data:job}) => {
     }
     if (!result && job.recoverCurves && (topologySafe || contactCandidate?.eligible)) {
       say('Đang nhận dạng và dựng lại các dải cung tròn…', 70);
-      importScripts('strip-curves.js?v=20261109-sliver1','junction-curves.js?v=20261109-sliver1','contact-kernel.js?v=20261109-sliver1');
+      loadScriptOnce('strip-curves.js?v=20261109-sliver1','junction-curves.js?v=20261109-sliver1','contact-kernel.js?v=20261109-sliver1');
       try {
         const smooth = StripCurves.build(oc,parsed.triangles,{tolerance:job.curveTolerance,contactCandidate,contactTolerance:job.contactTolerance},keep);
         result=smooth.shape;faces=smooth.faces;solids=1;allSolid=true;reconstruction=smooth.stats;contactRepair=smooth.contactRepair;
@@ -236,7 +260,7 @@ onmessage = async ({data:job}) => {
     let multipleEdges = sewing.NbMultipleEdges();
     if (contactCandidate && contactCandidate.eligible && count(shape,types.TopAbs_SHELL) === 1) {
       say('Đang tách các cạnh chạm bằng rãnh nhỏ trong sai lệch cho phép…', 85);
-      importScripts('contact-kernel.js?v=20261109-sliver1');
+      loadScriptOnce('contact-kernel.js?v=20261109-sliver1');
       const candidates = parts(shape,types.TopAbs_SHELL);
       try {
         const rawShell = keep(oc.TopoDS.Shell_1(candidates[0]));
@@ -323,6 +347,8 @@ onmessage = async ({data:job}) => {
     say('Hoàn tất chuyển đổi!', 100);
     postMessage({type:'done',id,data:output,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output]);
   } catch (err) {
+    cachedOc = null;
+    cachedWasmBinary = null;
     let title = 'Lỗi chuyển đổi';
     let msg = '';
     let suggestion = '';
@@ -369,7 +395,7 @@ onmessage = async ({data:job}) => {
   } finally {
     if (oc) { try { oc.FS.unlink(outputPath); } catch {} }
     dispose(...owned);
-    close();
+    busy = false;
   }
 };
 
