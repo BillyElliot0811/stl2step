@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 32 * 1024 * 1024;
   const number = n => Number(n).toLocaleString('vi-VN');
-  let selectedFile = null, active = null, sequence = 0, downloadURL = null;
+  let selectedFile = null, active = null, sequence = 0, downloadURL = null, sharedWorker = null;
   const available = location.protocol !== 'file:' && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined';
 
   function log(text, tone = 'neutral') {
@@ -81,12 +81,20 @@
     }
   }
 
-  function finish(job) {
+  function finish(job, keepWorker = true) {
     if (active !== job) return false;
     clearTimeout(job.deadline); clearTimeout(job.boot);
     clearInterval(job.clock);
     showElapsed(job);
-    if (job.worker) { job.worker.onmessage = null; job.worker.onerror = null; job.worker.onmessageerror = null; job.worker.terminate(); }
+    if (job.worker) {
+      job.worker.onmessage = null;
+      job.worker.onerror = null;
+      job.worker.onmessageerror = null;
+      if (!keepWorker) {
+        job.worker.terminate();
+        if (sharedWorker === job.worker) sharedWorker = null;
+      }
+    }
     active = null; busy(false); return true;
   }
 
@@ -97,7 +105,7 @@
   }
 
   function fail(job, message, title = 'Chuyển đổi thất bại', suggestion = '') {
-    if (finish(job)) {
+    if (finish(job, false)) {
       clearDownload();
       showError(title, message, suggestion);
     }
@@ -143,7 +151,7 @@
   for (const event of ['dragover','drop']) window.addEventListener(event,e=>{if (Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault();});
 
   $('cancel').addEventListener('click', () => {
-    if (active && finish(active)) {clearDownload();log('Đã hủy tác vụ. Bạn có thể thử lại hoặc chọn file khác.');}
+    if (active && finish(active, false)) {clearDownload();log('Đã hủy tác vụ. Bạn có thể thử lại hoặc chọn file khác.');}
   });
 
   $('go').addEventListener('click', async () => {
@@ -185,7 +193,8 @@
     try {
       const buffer = await job.file.arrayBuffer();
       if (active !== job) return;
-      const worker = job.worker = new Worker('worker.js?v=20261118-progress1');
+      if (!sharedWorker) sharedWorker = new Worker('worker.js?v=20261118-progress1');
+      const worker = job.worker = sharedWorker;
       job.boot = setTimeout(()=>fail(
         job,
         'Bộ chuyển đổi không phản hồi trong 45 giây.',
@@ -225,7 +234,7 @@
             fail(job,'File trả về không có cấu trúc STEP hợp lệ.','Định dạng STEP không đúng','Nội dung file không chứa chữ ký chuẩn ISO-10303-21.');return;
           }
           updateProgress(100, 'Hoàn tất chuyển đổi!');
-          if (!finish(job)) return;
+          if (!finish(job, true)) return;
           updateStepper(3);
           try {
             downloadURL = URL.createObjectURL(new Blob([m.data],{type:'application/step'}));
@@ -253,7 +262,14 @@
     }
   });
 
-  window.addEventListener('pagehide',()=>{if (active) finish(active);clearDownload();});
+  window.addEventListener('pagehide', () => {
+    if (active) finish(active, false);
+    else if (sharedWorker) {
+      sharedWorker.terminate();
+      sharedWorker = null;
+    }
+    clearDownload();
+  });
   $('recoverCurves').addEventListener('change',()=>{$('curveTolerance').disabled=!$('recoverCurves').checked;});
 
   function initViewButtons() {
