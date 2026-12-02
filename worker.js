@@ -169,11 +169,12 @@ onmessage = async ({data:job}) => {
       const explorer = new oc.TopExp_Explorer_2(shape,types.TopAbs_VERTEX,types.TopAbs_SHAPE);
       try {
         while (explorer.More()) {
-          let current,vertex,p;
+          let p;
           try {
-            current = explorer.Current(); vertex = oc.TopoDS.Vertex_1(current); p = oc.BRep_Tool.Pnt(vertex);
+            // không delete: tham chiếu const& do explorer sở hữu
+            const current = explorer.Current(); const vertex = oc.TopoDS.Vertex_1(current); p = oc.BRep_Tool.Pnt(vertex);
             [p.X(),p.Y(),p.Z()].forEach((v,k)=>{min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);});
-          } finally { dispose(current,vertex,p); }
+          } finally { dispose(p); }
           explorer.Next();
         }
       } finally { explorer.delete(); }
@@ -357,10 +358,11 @@ onmessage = async ({data:job}) => {
           ? oc.TopAbs_Orientation.TopAbs_REVERSED.value
           : null;
         while (ex.More()) {
-          let current = null, face = null, loc = null, triHandle = null;
+          let loc = null, triHandle = null;
           try {
-            current = ex.Current();
-            face = oc.TopoDS.Face_1(current);
+            // không delete: tham chiếu const& do explorer sở hữu
+            const current = ex.Current();
+            const face = oc.TopoDS.Face_1(current);
             loc = new oc.TopLoc_Location_1();
             triHandle = oc.BRep_Tool.Triangulation(face, loc);
             if (triHandle && !triHandle.IsNull()) {
@@ -390,7 +392,7 @@ onmessage = async ({data:job}) => {
               }
             }
           } finally {
-            dispose(current, face, loc, triHandle);
+            dispose(loc, triHandle);
           }
           ex.Next();
         }
