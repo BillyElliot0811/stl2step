@@ -63,6 +63,7 @@
     downloadURL = null;
     $('dl').removeAttribute('href'); $('dl').removeAttribute('download'); $('downloadBox').hidden = true;
     $('warnings').replaceChildren();
+    window.dispatchEvent(new CustomEvent('step-status', {detail: {clear: true, message: 'Chuyển đổi để xem mô hình STEP.'}}));
     updateStepper(1);
   }
 
@@ -181,6 +182,7 @@
     const job = {id:++sequence,file:selectedFile,worker:null,boot:null,deadline:null,clock:null,started:performance.now()};
     const refine = $('refine').checked;
     active = job;busy(true);log('Đang đọc file STL…');
+    window.dispatchEvent(new CustomEvent('step-status', {detail: {clear: true, message: 'Đang chuyển đổi sang STEP…'}}));
     showElapsed(job);
     job.clock = setInterval(() => {if (active === job) showElapsed(job);},1000);
     job.deadline = setTimeout(()=>fail(
@@ -236,6 +238,7 @@
           updateProgress(100, 'Hoàn tất chuyển đổi!');
           if (!finish(job, true)) return;
           updateStepper(3);
+          window.dispatchEvent(new CustomEvent('step-ready', {detail: m.stepMesh || null}));
           try {
             downloadURL = URL.createObjectURL(new Blob([m.data],{type:'application/step'}));
             const base = job.file.name.replace(/\.stl$/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'') || 'model';

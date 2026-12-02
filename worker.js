@@ -169,11 +169,12 @@ onmessage = async ({data:job}) => {
       const explorer = new oc.TopExp_Explorer_2(shape,types.TopAbs_VERTEX,types.TopAbs_SHAPE);
       try {
         while (explorer.More()) {
-          let current,vertex,p;
+          let p;
           try {
-            current = explorer.Current(); vertex = oc.TopoDS.Vertex_1(current); p = oc.BRep_Tool.Pnt(vertex);
+            // không delete: tham chiếu const& do explorer sở hữu
+            const current = explorer.Current(); const vertex = oc.TopoDS.Vertex_1(current); p = oc.BRep_Tool.Pnt(vertex);
             [p.X(),p.Y(),p.Z()].forEach((v,k)=>{min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);});
-          } finally { dispose(current,vertex,p); }
+          } finally { dispose(p); }
           explorer.Next();
         }
       } finally { explorer.delete(); }
@@ -335,6 +336,75 @@ onmessage = async ({data:job}) => {
     if (contactRepair) contactRepair.finalFaces = faces;
     if (!allSolid) warnings.push('Kết quả có mặt/vỏ chưa tạo thành khối. Hãy kiểm tra độ kín trong phần mềm CAD.');
     }
+    function tessellateShape(shape, deflection = 0.05) {
+      const required = [
+        ['BRepMesh_IncrementalMesh_2', oc.BRepMesh_IncrementalMesh_2],
+        ['TopExp_Explorer_1', oc.TopExp_Explorer_1],
+        ['TopoDS.Face_1', oc.TopoDS && oc.TopoDS.Face_1],
+        ['TopLoc_Location_1', oc.TopLoc_Location_1],
+        ['BRep_Tool.Triangulation', oc.BRep_Tool && oc.BRep_Tool.Triangulation]
+      ];
+      for (const [name, fn] of required) {
+        if (typeof fn !== 'function') throw new Error('Thiếu API OpenCASCADE trong worker: ' + name);
+      }
+      const mesher = new oc.BRepMesh_IncrementalMesh_2(shape, deflection, false, 0.5, false);
+      const ex = new oc.TopExp_Explorer_1();
+      const coords = [];
+      let triCount = 0;
+      let signedVolume = 0;
+      try {
+        ex.Init(shape, types.TopAbs_FACE, types.TopAbs_SHAPE);
+        const reversedEnum = oc.TopAbs_Orientation && oc.TopAbs_Orientation.TopAbs_REVERSED
+          ? oc.TopAbs_Orientation.TopAbs_REVERSED.value
+          : null;
+        while (ex.More()) {
+          let loc = null, triHandle = null;
+          try {
+            // không delete: tham chiếu const& do explorer sở hữu
+            const current = ex.Current();
+            const face = oc.TopoDS.Face_1(current);
+            loc = new oc.TopLoc_Location_1();
+            triHandle = oc.BRep_Tool.Triangulation(face, loc);
+            if (triHandle && !triHandle.IsNull()) {
+              const tri = triHandle.get();
+              const trsf = loc.Transformation();
+              const reversed = reversedEnum !== null && typeof face.Orientation_1 === 'function'
+                && face.Orientation_1().value === reversedEnum;
+              const nb = tri.NbTriangles();
+              for (let t = 1; t <= nb; t++) {
+                const tObj = tri.Triangle(t);
+                const i1 = tObj.Value(1);
+                const i2 = reversed ? tObj.Value(3) : tObj.Value(2);
+                const i3 = reversed ? tObj.Value(2) : tObj.Value(3);
+                const p1 = tri.Node(i1).Transformed(trsf);
+                const p2 = tri.Node(i2).Transformed(trsf);
+                const p3 = tri.Node(i3).Transformed(trsf);
+                try {
+                  const x1 = p1.X(), y1 = p1.Y(), z1 = p1.Z();
+                  const x2 = p2.X(), y2 = p2.Y(), z2 = p2.Z();
+                  const x3 = p3.X(), y3 = p3.Y(), z3 = p3.Z();
+                  coords.push(x1, y1, z1, x2, y2, z2, x3, y3, z3);
+                  signedVolume += (x1 * (y2 * z3 - z2 * y3) - y1 * (x2 * z3 - z2 * x3) + z1 * (x2 * y3 - y2 * x3)) / 6;
+                  triCount++;
+                } finally {
+                  dispose(p1, p2, p3);
+                }
+              }
+            }
+          } finally {
+            dispose(loc, triHandle);
+          }
+          ex.Next();
+        }
+      } finally {
+        dispose(ex, mesher);
+      }
+      return {
+        coords: new Float32Array(coords),
+        triangles: triCount,
+        volume: Math.abs(signedVolume)
+      };
+    }
     say('Đang xuất file STEP…', 96);
     const writer = keep(new oc.STEPControl_Writer_1());
     const success = oc.IFSelect_ReturnStatus.IFSelect_RetDone.value;
@@ -344,8 +414,18 @@ onmessage = async ({data:job}) => {
     const bytes = oc.FS.readFile(outputPath);
     if (bytes.length < 100 || !new TextDecoder().decode(bytes.subarray(0,40)).includes('ISO-10303-21')) throw new Error('File STEP xuất ra rỗng hoặc không hợp lệ.');
     const output = bytes.slice().buffer;
+    const rawStepMesh = tessellateShape(result);
+    loadScriptOnce('preview-mesh.js?v=20261110-preview1');
+    const builtStepMesh = PreviewMesh.buildFromFlat(rawStepMesh.coords, rawStepMesh.triangles);
+    const stepMesh = {
+      positions: builtStepMesh.positions,
+      normals: builtStepMesh.normals,
+      edges: builtStepMesh.edges,
+      triangles: rawStepMesh.triangles,
+      volume: rawStepMesh.volume
+    };
     say('Hoàn tất chuyển đổi!', 100);
-    postMessage({type:'done',id,data:output,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output]);
+    postMessage({type:'done',id,data:output,stepMesh,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output,stepMesh.positions.buffer,stepMesh.normals.buffer,stepMesh.edges.buffer]);
   } catch (err) {
     cachedOc = null;
     cachedWasmBinary = null;
