@@ -11,3 +11,7 @@
 - Ngân sách gọi AI tối đa 30 lần mỗi ngày (được ghi trong `budget.json`).
 - Các test phải được viết trước, phải đỏ với code hiện tại, sau đó mới sửa code.
 - Các thay đổi phải được commit với thông điệp tiếng Anh, không merge.
+
+## Chạy kiểm thử cục bộ
+- Để chạy kiểm thử cục bộ, sử dụng lệnh: `npx playwright test`.
+- Xem kết quả chi tiết của lần chạy kiểm thử trong file `final-test.log`.
