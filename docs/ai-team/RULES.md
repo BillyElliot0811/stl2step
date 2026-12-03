@@ -22,3 +22,7 @@
 - Mở Console của trình duyệt (F12 hoặc Ctrl+Shift+I).
 - Sử dụng thanh lọc (filter) để lọc các dòng chứa tag `[perf]`.
 - Ghi lại các dòng thời gian (timestamps) cho từng giai đoạn xử lý để theo dõi hiệu năng.
+
+## Kiểm tra ROADMAP sau khi merge ([auto])
+- Sau khi PR được merge, chạy lệnh: `git diff origin/main -- ROADMAP.md`.
+- Xác nhận rằng chỉ có duy nhất một dòng `[auto]` thay đổi trạng thái (từ `[ ]` sang `[x]`).
