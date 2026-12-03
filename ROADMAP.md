@@ -29,7 +29,7 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 
 > **Ghi chú**: “giống meshy” nghĩa là trải nghiệm gọn và rõ trạng thái, không sao chép giao diện hay thương hiệu của họ.
 
-## [ ] 6. [auto] Thêm mục "Chạy kiểm thử cục bộ" vào docs/ai-team/RULES.md
+## [x] 6. [auto] Thêm mục "Chạy kiểm thử cục bộ" vào docs/ai-team/RULES.md
 - **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `npx playwright test` và đọc `final-test.log`; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
