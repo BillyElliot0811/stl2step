@@ -167,6 +167,7 @@ function recognize(triangles,{tolerance=0.01}={}){
   }catch(error){failures.push({stage,reason:error.message});}
  }
  failures.sort((a,b)=>b.stage-a.stage);
+ console.log('[diag] CurveRecognition.recognize failed:',JSON.stringify({triangles:triangles.length,groups:groups.length,failures}));
  reject(failures[0]?.reason||'Chưa nhận dạng được mặt cong một cách chắc chắn.');
  }catch(error){return {ok:false,reason:error.message||'Chưa nhận dạng được mặt cong.'};}
 }

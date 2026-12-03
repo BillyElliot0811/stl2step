@@ -1,0 +1,32 @@
+[perf] đọc STL: 55 ms
+[perf] tiền xử lý lưới: 303 ms
+[diag] CurveRecognition.recognize failed: {"triangles":9508,"groups":256,"failures":[{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."},{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."},{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."},{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."},{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."},{"stage":0,"reason":"Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn."}]}
+[diag] CurveRecognition: ok=false, triangles=9508, topologySafe=true, boundaryEdges=0, nonmanifoldEdges=0, pinchedVertices=0, reason=Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn.
+[perf] tải oc.wasm (fetch): 159 ms
+[perf] khởi tạo oc.wasm (compile+init): 733 ms
+[perf] nạp oc.wasm (lần đầu): 916 ms
+[diag] Annulus.detectGeneralCylinder: có 6576/9508 tam giác không vuông/song song trục (vd dot=-0.9340)
+[diag] StripCurves.detect(spline=false): triangles=9508, groups=5612, panels=314, strips=0 {"panelStats":{"bad":0,"multiLoop":1,"notQuad":3097,"notRect":2357,"rectErrors":[{"g":882,"diff":0.000366,"ortho":0},{"g":882,"diff":0.000366,"ortho":0.000033},{"g":908,"diff":0.000043,"ortho":0.000005},{"g":908,"diff":0.000043,"ortho":0.000002},{"g":909,"diff":0.000043,"ortho":0.000002}]},"seedStats":{"seeds":314,"tooSmall":157,"badBoundary":0,"badOrder":0,"nonConstZ":0,"detZero":0,"circleFail":2175,"angleFail":0,"capFail":42839,"samples":[{"seed":0,"len":26,"reason":"capFail","capSizes":[26,1]},{"seed":0,"len":25,"reason":"capFail","capSizes":[25,1]},{"seed":0,"len":24,"reason":"capFail","capSizes":[24,1]},{"seed":0,"len":23,"reason":"capFail","capSizes":[23,1]},{"seed":0,"len":22,"reason":"capFail","capSizes":[22,1]},{"seed":0,"len":21,"reason":"capFail","capSizes":[21,1]},{"seed":0,"len":20,"reason":"capFail","capSizes":[20,1]},{"seed":0,"len":19,"reason":"capFail","capSizes":[19,1]}]}}
+[diag] Annulus.recognize: caps=1
+[diag] AnnulusExperimental: applied=false, reason=No supported annular cap
+[diag] StripCurves.detect(spline=false): triangles=9508, groups=5612, panels=314, strips=0 {"panelStats":{"bad":0,"multiLoop":1,"notQuad":3097,"notRect":2357,"rectErrors":[{"g":882,"diff":0.000366,"ortho":0},{"g":882,"diff":0.000366,"ortho":0.000033},{"g":908,"diff":0.000043,"ortho":0.000005},{"g":908,"diff":0.000043,"ortho":0.000002},{"g":909,"diff":0.000043,"ortho":0.000002}]},"seedStats":{"seeds":314,"tooSmall":157,"badBoundary":0,"badOrder":0,"nonConstZ":0,"detZero":0,"circleFail":2175,"angleFail":0,"capFail":42839,"samples":[{"seed":0,"len":26,"reason":"capFail","capSizes":[26,1]},{"seed":0,"len":25,"reason":"capFail","capSizes":[25,1]},{"seed":0,"len":24,"reason":"capFail","capSizes":[24,1]},{"seed":0,"len":23,"reason":"capFail","capSizes":[23,1]},{"seed":0,"len":22,"reason":"capFail","capSizes":[22,1]},{"seed":0,"len":21,"reason":"capFail","capSizes":[21,1]},{"seed":0,"len":20,"reason":"capFail","capSizes":[20,1]},{"seed":0,"len":19,"reason":"capFail","capSizes":[19,1]}]}}
+[diag] StripCurves.detect(spline=true): triangles=9508, groups=5612, panels=314, strips=0 {"panelStats":{"bad":0,"multiLoop":1,"notQuad":3097,"notRect":2357,"rectErrors":[{"g":882,"diff":0.000366,"ortho":0},{"g":882,"diff":0.000366,"ortho":0.000033},{"g":908,"diff":0.000043,"ortho":0.000005},{"g":908,"diff":0.000043,"ortho":0.000002},{"g":909,"diff":0.000043,"ortho":0.000002}]},"seedStats":{"seeds":314,"tooSmall":157,"badBoundary":0,"badOrder":0,"nonConstZ":0,"detZero":0,"circleFail":0,"angleFail":0,"capFail":45014,"samples":[{"seed":0,"len":26,"reason":"capFail","capSizes":[26,1]},{"seed":0,"len":25,"reason":"capFail","capSizes":[25,1]},{"seed":0,"len":24,"reason":"capFail","capSizes":[24,1]},{"seed":0,"len":23,"reason":"capFail","capSizes":[23,1]},{"seed":0,"len":22,"reason":"capFail","capSizes":[22,1]},{"seed":0,"len":21,"reason":"capFail","capSizes":[21,1]},{"seed":0,"len":20,"reason":"capFail","capSizes":[20,1]},{"seed":0,"len":19,"reason":"capFail","capSizes":[19,1]}]}}
+[diag] StripCurves.build candidates: circle=0, splineRaw=0, splineKept=0, total=0
+[diag] StripCurves.build: applied=false, reason=Không tìm thấy dải cung tròn đủ điều kiện.
+[perf] dựng mặt: 8592 ms
+[perf] khâu cạnh (sewing.Perform): 12993 ms
+[perf] UnifySameDomain: 11294 ms
+[perf] tạo solid / ShapeFix: 16144 ms
+[perf] valid(result): 7304 ms
+[perf] đếm mặt: 9 ms
+[perf] ghi STEP: 11892 ms
+[perf] tessellateShape: 4626 ms
+[perf] buildFromFlat: 36 ms
+[perf] tổng: 77546 ms, số mặt: 8397
+--- UI RESULT ---
+tone: success
+log: Hoàn tất: 9.508 tam giác → 8.397 mặt.
+1 khối kín (solid).
+Tiền xử lý: ghép 0 đỉnh; loại 0 mặt lỗi; sửa hướng 0 tam giác; vá 0 lỗ (thêm 0 tam giác).
+Sau bước xử lý lưới: 0 cạnh biên hở và 0 cạnh bất thường.
+warnings: ["Giữ mặt lưới vì chưa nhận dạng được mặt cong an toàn: Số tầng phẳng chưa thuộc nhóm nắp có một hốc tròn.","Không áp dụng dựng dải cung tròn: Không tìm thấy dải cung tròn đủ điều kiện."]

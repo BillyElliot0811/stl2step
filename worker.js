@@ -24,16 +24,20 @@ onmessage = async ({data:job}) => {
   const owned = new Set();
   const keep = value => { owned.add(value); return value; };
   const dispose = (...items) => { for (const item of items.reverse()) { if (item) { try { item.delete(); } catch {} } } };
+  const jobStart = performance.now();
+  const perfLog = (label, start) => console.log(`[perf] ${label}: ${Math.round(performance.now() - start)} ms`);
   let oc;
   // Keep a fixed short MEMFS name for the bundled 1.1.1 string bindings.
   // The user-facing filename is applied to the Blob download in app.js.
   const outputPath = '/out.step';
   try {
     say('Đang kiểm tra và đọc file STL…', 5);
+    const tStl = performance.now();
     loadScriptOnce('stl.js?v=20261109-sliver1');
     const tol = job.tol;
     if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < 1e-7 || tol > 1) throw new Error('Dung sai phải từ 0,0000001 đến 1 mm.');
     const parsed = STL.parse(job.buffer, Boolean(job.repairMesh));
+    perfLog('đọc STL', tStl);
     // Parsing precedes the large WASM load so invalid input fails quickly.
     job.buffer = null;
     const warnings = [];
@@ -42,10 +46,12 @@ onmessage = async ({data:job}) => {
     if (job.fillHoles && !job.repairMesh) throw new Error('Cần bật tiền xử lý trước khi vá lỗ.');
     let preprocessing = null, inputTopology, contactCandidate = null, contactRepair = null, preIssueWarnings = [], curveIssueWarning = null;
     if (job.repairMesh) {
+      const tPre = performance.now();
       say('Đang tiền xử lý: ghép đỉnh, sửa hướng mặt và kiểm tra biên hở…', 10);
       const pre = MeshPreprocess.process(parsed.triangles,{weldTolerance:Math.min(tol,1e-4),fillHoles:Boolean(job.fillHoles),maxHoleDiameter:job.maxHoleDiameter === undefined ? 1 : job.maxHoleDiameter,maxTriangles:STL.MAX_TRIANGLES});
       parsed.triangles = pre.triangles; preprocessing = pre.report; inputTopology = pre.report.after;
       preIssueWarnings = pre.warnings; warnings.push(...pre.warnings);
+      perfLog('tiền xử lý lưới', tPre);
     } else {
       say('Đang phân tích cấu trúc lưới…', 10);
       inputTopology = MeshPreprocess.analyze(parsed.triangles);
@@ -68,16 +74,19 @@ onmessage = async ({data:job}) => {
       say('Đang nhận dạng lỗ tròn và bo cơ bản…', 18);
       loadScriptOnce('recognize.js?v=20261109-sliver1');
       recovered = topologySafe ? CurveRecognition.recognize(parsed.triangles,{tolerance:job.curveTolerance}) : {ok:false,reason:'Lưới còn cạnh hoặc đỉnh non-manifold sau tiền xử lý.'};
+      console.log(`[diag] CurveRecognition: ok=${recovered.ok}, triangles=${parsed.triangles.length}, topologySafe=${topologySafe}, boundaryEdges=${inputTopology.boundaryEdges}, nonmanifoldEdges=${inputTopology.nonmanifoldEdges}, pinchedVertices=${inputTopology.pinchedVertices}, reason=${recovered.reason || 'ok'}`);
       if (!recovered.ok) {curveIssueWarning = 'Giữ mặt lưới vì chưa nhận dạng được mặt cong an toàn: ' + recovered.reason; warnings.push(curveIssueWarning);}
     }
     if (cachedOc) {
       oc = cachedOc;
     } else {
+      const tWasmTotal = performance.now();
       say('Đang nạp bộ chuyển đổi (oc.wasm khoảng 63 MiB ở lần đầu)…', 20);
       loadScriptOnce('oc.js');
       // Fetch explicitly: this older Emscripten loader can leave its ready
       // Promise pending on an HTTP/network error.
       if (!cachedWasmBinary) {
+        const tFetchWasm = performance.now();
         const controller = new AbortController();
         const loadTimeout = setTimeout(() => controller.abort(),90000);
         try {
@@ -120,6 +129,7 @@ onmessage = async ({data:job}) => {
             cachedWasmBinary = null;
             throw new Error('oc.wasm bị hỏng hoặc máy chủ trả về nội dung khác. Hãy khôi phục đúng file thư viện.');
           }
+          perfLog('tải oc.wasm (fetch)', tFetchWasm);
         } catch (err) {
           cachedWasmBinary = null;
           if (controller.signal.aborted) throw new Error('Nạp bộ chuyển đổi quá 90 giây. Kiểm tra kết nối và thử lại.');
@@ -129,6 +139,7 @@ onmessage = async ({data:job}) => {
       }
       let initTimeout;
       try {
+        const tInitOc = performance.now();
         say('Đang khởi tạo bộ chuyển đổi OpenCASCADE…', 45);
         oc = await new Promise((resolve,reject) => {
           initTimeout = setTimeout(() => reject(new Error('Không khởi tạo được bộ chuyển đổi trong 45 giây. Hãy thử lại hoặc dùng trình duyệt khác.')),45000);
@@ -140,6 +151,8 @@ onmessage = async ({data:job}) => {
           }).then(resolve,reject);
         });
         cachedOc = oc;
+        perfLog('khởi tạo oc.wasm (compile+init)', tInitOc);
+        perfLog('nạp oc.wasm (lần đầu)', tWasmTotal);
       } catch (initErr) {
         cachedOc = null;
         throw initErr;
@@ -186,8 +199,10 @@ onmessage = async ({data:job}) => {
       try{
         loadScriptOnce('strip-curves.js?v=20261109-sliver1','annulus-browser.js?v=20261115-annulus1');
         candidate=AnnulusExperimental.recognize(parsed.triangles,job.curveTolerance);
+        console.log(`[diag] AnnulusExperimental: applied=true, type=${candidate?.type || 'annulus'}`);
       }catch(error){
         if(typeof error==='number'||error instanceof WebAssembly.RuntimeError)throw error;
+        console.log(`[diag] AnnulusExperimental: applied=false, reason=${error.message}`);
         // Optional recognition or module loading failure retains existing conversion.
       }
       if(candidate){
@@ -197,7 +212,7 @@ onmessage = async ({data:job}) => {
           result=shape;faces=stats.faces;solids=stats.solids;allSolid=true;
           reconstruction={type:'experimental-annular-step',support:candidate.support,stats};parsed.triangles.length=0;
           for(let i=warnings.length-1;i>=0;i--)if(warnings[i]===curveIssueWarning)warnings.splice(i,1);
-        }catch(error){if(typeof error==='number'||error instanceof WebAssembly.RuntimeError)throw error;warnings.push('Experimental annulus build failed; using existing conversion.');}
+        }catch(error){if(typeof error==='number'||error instanceof WebAssembly.RuntimeError)throw error;console.log(`[diag] AnnulusExperimental.build failed: ${error.message}`);warnings.push('Experimental annulus build failed; using existing conversion.');}
       }
     }
     if (!result && recovered && recovered.ok) {
@@ -223,8 +238,10 @@ onmessage = async ({data:job}) => {
         for(let i=warnings.length-1;i>=0;i--)if(warnings[i]===curveIssueWarning || (contactRepair && preIssueWarnings.includes(warnings[i])))warnings.splice(i,1);
         warnings.push('Đã khôi phục các dải cung tròn đủ điều kiện; vùng cong khác có thể vẫn chia mặt.');
         parsed.triangles.length=0;
+        console.log(`[diag] StripCurves.build: applied=true, faces=${faces}, bands=${smooth.stats?.bands}, splineBands=${smooth.stats?.splineBands}`);
       } catch(error) {
         if(typeof error==='number'||error instanceof WebAssembly.RuntimeError)throw error;
+        console.log(`[diag] StripCurves.build: applied=false, reason=${error.message}`);
         warnings.push('Không áp dụng dựng dải cung tròn: '+error.message);
       }
     }
@@ -234,6 +251,7 @@ onmessage = async ({data:job}) => {
     const triangles = parsed.triangles;
     const totalTriangles = triangles.length;
     say('Đang dựng ' + totalTriangles.toLocaleString('vi-VN') + ' mặt tam giác…', 55);
+    const tFaces = performance.now();
     for (let i = 0; i < totalTriangles; i++) {
       const items = [];
       const local = v => {items.push(v);return v;};
@@ -252,9 +270,12 @@ onmessage = async ({data:job}) => {
         say('Đang dựng mặt: ' + (i+1).toLocaleString('vi-VN') + '/' + totalTriangles.toLocaleString('vi-VN') + '…', pct);
       }
     }
+    perfLog('dựng mặt', tFaces);
     triangles.length = 0;
     say('Đang khâu các cạnh theo dung sai ' + tol + ' mm…', 82);
+    const tSew = performance.now();
     sewing.Perform(progress);
+    perfLog('khâu cạnh (sewing.Perform)', tSew);
     if (sewing.NbDeletedFaces() > 0) throw new Error('Dung sai làm mất mặt nhỏ khi khâu. Hãy giảm dung sai và thử lại.');
     let shape = keep(sewing.SewedShape());
     if (shape.IsNull() || !count(shape,types.TopAbs_FACE)) throw new Error('Không tạo được hình học từ lưới STL.');
@@ -276,6 +297,7 @@ onmessage = async ({data:job}) => {
     }
     if (multipleEdges) warnings.push('Lưới có cạnh dùng chung bất thường (non-manifold); kết quả được giữ dạng mặt/vỏ.');
     if (job.refine) {
+      const tUnify = performance.now();
       say('Đang gộp các mặt đồng phẳng…', 88);
       const unify = keep(new oc.ShapeUpgrade_UnifySameDomain_2(shape,true,true,false));
       unify.SetLinearTolerance(tol);
@@ -289,8 +311,10 @@ onmessage = async ({data:job}) => {
       }
       if (refineSafe) shape = refined;
       else warnings.push('Không gộp được mặt an toàn; giữ nguyên các mặt đã khâu.');
+      perfLog('UnifySameDomain', tUnify);
     }
     say('Đang kiểm tra vỏ kín và tạo khối…', 92);
+    const tSolid = performance.now();
     const builder = keep(new oc.BRep_Builder());
     result = keep(new oc.TopoDS_Compound());
     builder.MakeCompound(result);
@@ -327,9 +351,15 @@ onmessage = async ({data:job}) => {
       }
       if (!madeSolid) { builder.Add(result,shell); openShells++; }
     }
+    perfLog('tạo solid / ShapeFix', tSolid);
     if (result.NbChildren() === 0) throw new Error('Kết quả không có mặt hoặc vỏ hợp lệ.');
-    if (!valid(result)) throw new Error('Hình học sau khi khâu chưa hợp lệ. Hãy sửa lưới STL hoặc thử dung sai nhỏ hơn.');
+    const tValid = performance.now();
+    const isResultValid = valid(result);
+    perfLog('valid(result)', tValid);
+    if (!isResultValid) throw new Error('Hình học sau khi khâu chưa hợp lệ. Hãy sửa lưới STL hoặc thử dung sai nhỏ hơn.');
+    const tCountFaces = performance.now();
     faces = count(result,types.TopAbs_FACE);
+    perfLog('đếm mặt', tCountFaces);
     if (!faces) throw new Error('Kết quả không chứa mặt nào.');
     allSolid = solids > 0 && openShells === 0 && looseFaces.length === 0;
     if (contactRepair && !allSolid) throw new Error('Không xác nhận được khối kín sau sửa cạnh chạm.');
@@ -406,6 +436,7 @@ onmessage = async ({data:job}) => {
       };
     }
     say('Đang xuất file STEP…', 96);
+    const tWrite = performance.now();
     const writer = keep(new oc.STEPControl_Writer_1());
     const success = oc.IFSelect_ReturnStatus.IFSelect_RetDone.value;
     const status = writer.Transfer(result,oc.STEPControl_StepModelType.STEPControl_AsIs,true);
@@ -414,9 +445,14 @@ onmessage = async ({data:job}) => {
     const bytes = oc.FS.readFile(outputPath);
     if (bytes.length < 100 || !new TextDecoder().decode(bytes.subarray(0,40)).includes('ISO-10303-21')) throw new Error('File STEP xuất ra rỗng hoặc không hợp lệ.');
     const output = bytes.slice().buffer;
+    perfLog('ghi STEP', tWrite);
+    const tTess = performance.now();
     const rawStepMesh = tessellateShape(result);
+    perfLog('tessellateShape', tTess);
+    const tBuildFlat = performance.now();
     loadScriptOnce('preview-mesh.js?v=20261110-preview1');
     const builtStepMesh = PreviewMesh.buildFromFlat(rawStepMesh.coords, rawStepMesh.triangles);
+    perfLog('buildFromFlat', tBuildFlat);
     const stepMesh = {
       positions: builtStepMesh.positions,
       normals: builtStepMesh.normals,
@@ -424,6 +460,7 @@ onmessage = async ({data:job}) => {
       triangles: rawStepMesh.triangles,
       volume: rawStepMesh.volume
     };
+    console.log(`[perf] tổng: ${Math.round(performance.now() - jobStart)} ms, số mặt: ${faces}`);
     say('Hoàn tất chuyển đổi!', 100);
     postMessage({type:'done',id,data:output,stepMesh,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output,stepMesh.positions.buffer,stepMesh.normals.buffer,stepMesh.edges.buffer]);
   } catch (err) {

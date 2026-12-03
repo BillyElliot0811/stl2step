@@ -168,23 +168,24 @@ function detectGeneralCylinder(triangles, tol){
   }
   if(bestCapPair)break;
  }
- if(!bestCapPair)return null;
+ if(!bestCapPair){console.log(`[diag] Annulus.detectGeneralCylinder: không có cặp mặt đáy song song (clusters=${clusters.length}, maxCluster=${Math.max(0,...clusters.map(c=>c.indices.length))})`);return null;}
 
  let axis=bestCapPair[1].normal;
  const axisLen=Math.hypot(...axis);
  if(axisLen<1e-6)return null;
  axis=mul(axis,1/axisLen);
 
- const sideIndices=[],cap1Indices=[],cap2Indices=[];
+ const sideIndices=[],cap1Indices=[],cap2Indices=[],otherDots=[];
  for(let i=0;i<triangles.length;i++){
   const d=dot(triangleNormals[i],axis);
   if(d>0.95)cap2Indices.push(i);
   else if(d<-0.95)cap1Indices.push(i);
   else if(Math.abs(d)<0.2)sideIndices.push(i);
-  else return null;
+  else otherDots.push(d);
  }
+ if(otherDots.length){console.log(`[diag] Annulus.detectGeneralCylinder: có ${otherDots.length}/${triangles.length} tam giác không vuông/song song trục (vd dot=${otherDots[0].toFixed(4)})`);return null;}
 
- if(sideIndices.length<12||cap1Indices.length<3||cap2Indices.length<3)return null;
+ if(sideIndices.length<12||cap1Indices.length<3||cap2Indices.length<3){console.log(`[diag] Annulus.detectGeneralCylinder: thiếu mặt bên/đáy (side=${sideIndices.length}, cap1=${cap1Indices.length}, cap2=${cap2Indices.length})`);return null;}
  if(sideIndices.length+cap1Indices.length+cap2Indices.length!==triangles.length)return null;
 
  const helper=Math.abs(axis[0])<0.8?[1,0,0]:[0,1,0];
@@ -222,7 +223,8 @@ function detectGeneralCylinder(triangles, tol){
  const cY=meanY+(syq*sxx-sxq*sxy)/(2*det);
  const radii=sidePts2D.map(p=>Math.hypot(p[0]-cX,p[1]-cY));
  const R_geom=radii.reduce((s,r)=>s+r,0)/radii.length;
- if(Math.max(...radii.map(r=>Math.abs(r-R_geom)))>0.05*R_geom)return null;
+ const maxRDev=Math.max(...radii.map(r=>Math.abs(r-R_geom)));
+ if(maxRDev>0.05*R_geom){console.log(`[diag] Annulus.detectGeneralCylinder: lệch bán kính maxDev=${maxRDev.toFixed(5)} > 5% R=${R_geom.toFixed(5)}`);return null;}
 
  const minZ=Math.min(...axisProjections);
  const maxZ=Math.max(...axisProjections);
@@ -252,7 +254,7 @@ function recognize(triangles,tolerance=.01){
  if(!topology.closed||topology.components!==1||topology.nonmanifoldEdges||topology.inconsistentEdges||topology.duplicates||topology.degenerates)throw Error('Unsupported topology');
  const d=Strip.detect(triangles,tolerance),caps=d.groups.filter(g=>!g.bad&&g.loops.length===2&&g.ids.length>=16);let result=null;
  for(const cap of caps){try{const circles=fit(d.vertices,cap.loops,cap.normal,tolerance),step=sector(d.vertices,circles);if(result)throw Error('Ambiguous candidate');result={...step,circles:circles.circles,topology};}catch(e){if(e.message==='Ambiguous candidate')throw e;}}
- if(!result)throw Error('No supported annular cap');result.support=require('./annulus-support.cjs')(triangles,result,tolerance);return result;
+ if(!result){console.log(`[diag] Annulus.recognize: caps=${caps.length}`);throw Error('No supported annular cap');}result.support=require('./annulus-support.cjs')(triangles,result,tolerance);return result;
 }
 module.exports={recognize};
 
