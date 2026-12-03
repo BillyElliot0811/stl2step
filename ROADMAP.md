@@ -26,6 +26,7 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 ## [ ] 5. Giao diện gọn hơn: bố cục hai cột, trạng thái từng bước, lỗi có thẻ hướng dẫn
 - **Tiêu chí**: `#progress` có phần trăm; `#errorBox` hiện gợi ý; ảnh chụp bố cục.  
 - **Phạm vi**: `index.html`, `workspace.css`, `app.js`, `tests/`
+
 > **Ghi chú**: “giống meshy” nghĩa là trải nghiệm gọn và rõ trạng thái, không sao chép giao diện hay thương hiệu của họ.
 
 ## [ ] 6. [auto] Thêm mục "Chạy kiểm thử cục bộ" vào docs/ai-team/RULES.md
