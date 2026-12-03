@@ -15,3 +15,4 @@
 ## Chạy kiểm thử cục bộ
 - Để chạy kiểm thử cục bộ, sử dụng lệnh: `npx playwright test`.
 - Xem kết quả chi tiết của lần chạy kiểm thử trong file `final-test.log`.
+- Để so sánh hiệu năng bộ phân giải STL, chạy lệnh: `node tests/compare-stl-parser.js` và đọc dòng tổng kết ở cuối.
