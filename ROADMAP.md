@@ -27,5 +27,9 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí**: `#progress` có phần trăm; `#errorBox` hiện gợi ý; ảnh chụp bố cục.  
 - **Phạm vi**: `index.html`, `workspace.css`, `app.js`, `tests/`
 
+## [ ] 6. [auto] Thêm mục "Chạy kiểm thử cục bộ" vào docs/ai-team/RULES.md
+- **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `npx playwright test` và đọc `final-test.log`; không đổi quy tắc hiện có.
+- **Phạm vi**: `docs/ai-team/RULES.md`
+
 > **Ghi chú**: “giống meshy” nghĩa là trải nghiệm gọn và rõ trạng thái, không sao chép giao diện hay thương hiệu của họ.
 
