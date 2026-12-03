@@ -3,7 +3,12 @@
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 32 * 1024 * 1024;
   const number = n => Number(n).toLocaleString('vi-VN');
-  let selectedFile = null, active = null, sequence = 0, downloadURL = null, sharedWorker = null;
+  let selectedFile = null, active = null, sequence = 0, previewJobId = 0, downloadURL = null, sharedWorker = null;
+  function onPreviewMessage({data: m}) {
+    if (m && m.type === 'preview' && m.id === previewJobId) {
+      window.dispatchEvent(new CustomEvent('step-ready', {detail: m.stepMesh || null}));
+    }
+  }
   const available = location.protocol !== 'file:' && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined';
 
   function log(text, tone = 'neutral') {
@@ -56,6 +61,7 @@
   }
 
   function clearDownload() {
+    previewJobId = 0;
     $('elapsed').hidden = true;
     $('progressContainer').hidden = true;
     $('errorBox').hidden = true;
@@ -195,7 +201,10 @@
     try {
       const buffer = await job.file.arrayBuffer();
       if (active !== job) return;
-      if (!sharedWorker) sharedWorker = new Worker('worker.js?v=20261118-progress1');
+      if (!sharedWorker) {
+        sharedWorker = new Worker('worker.js?v=20261118-progress1');
+        sharedWorker.addEventListener('message', onPreviewMessage);
+      }
       const worker = job.worker = sharedWorker;
       job.boot = setTimeout(()=>fail(
         job,
@@ -236,9 +245,9 @@
             fail(job,'File trả về không có cấu trúc STEP hợp lệ.','Định dạng STEP không đúng','Nội dung file không chứa chữ ký chuẩn ISO-10303-21.');return;
           }
           updateProgress(100, 'Hoàn tất chuyển đổi!');
-          if (!finish(job, true)) return;
+          previewJobId = job.id;
+          if (!finish(job, true)) { previewJobId = 0; return; }
           updateStepper(3);
-          window.dispatchEvent(new CustomEvent('step-ready', {detail: m.stepMesh || null}));
           try {
             downloadURL = URL.createObjectURL(new Blob([m.data],{type:'application/step'}));
             const base = job.file.name.replace(/\.stl$/i,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'') || 'model';

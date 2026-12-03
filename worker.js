@@ -1,6 +1,8 @@
 /* OpenCASCADE.js 1.1.1 bindings: keep the numbered overloads in sync with oc.js. */
 'use strict';
 let busy = false;
+let postDone = false;
+let queuedJob = null;
 let cachedOc = null;
 let cachedWasmBinary = null;
 const importedScripts = new Set();
@@ -13,8 +15,13 @@ function loadScriptOnce(...urls) {
 }
 
 onmessage = async ({data:job}) => {
-  if (!job || job.type !== 'convert' || busy) return;
+  if (!job || job.type !== 'convert') return;
+  if (busy) {
+    if (postDone) queuedJob = job;
+    return;
+  }
   busy = true;
+  postDone = false;
   const id = job.id;
   const say = (msg, percent = null) => {
     const payload = {type:'status', id, msg};
@@ -282,7 +289,7 @@ onmessage = async ({data:job}) => {
       unify.SetAngularTolerance(1e-10);
       unify.Build();
       const refined = keep(unify.Shape());
-      let refineSafe = !refined.IsNull() && count(refined,types.TopAbs_FACE) && valid(refined);
+      let refineSafe = !refined.IsNull() && count(refined,types.TopAbs_FACE);
       if (refineSafe && contactRepair) {
         const p = keep(new oc.GProp_GProps_1()); oc.BRepGProp.VolumeProperties_1(refined,p,true,false,false);
         refineSafe = Math.abs(p.Mass()-contactRepair.volume) <= Math.max(1e-7,contactRepair.volume*1e-9);
@@ -313,11 +320,11 @@ onmessage = async ({data:job}) => {
       if (orientationSafe) shell = fixed;
       else warnings.push('Không thể sửa hướng mặt an toàn cho một vỏ; giữ nguyên vỏ đó.');
       let madeSolid = false;
-      if ((topologySafe || contactRepair) && orientationSafe && !multipleEdges && shells.length <= 256 && !ambiguous.has(i) && oc.BRep_Tool.IsClosed_1(shell) && valid(shell)) {
+      if ((topologySafe || contactRepair) && orientationSafe && !multipleEdges && shells.length <= 256 && !ambiguous.has(i) && oc.BRep_Tool.IsClosed_1(shell)) {
         const maker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shell));
         if (maker.IsDone()) {
           const solid = keep(maker.Solid());
-          if (oc.BRepLib.OrientClosedSolid(solid) && valid(solid)) {
+          if (oc.BRepLib.OrientClosedSolid(solid)) {
             const props = keep(new oc.GProp_GProps_1());
             oc.BRepGProp.VolumeProperties_1(solid,props,true,false,false);
             const volume = props.Mass();
@@ -414,18 +421,24 @@ onmessage = async ({data:job}) => {
     const bytes = oc.FS.readFile(outputPath);
     if (bytes.length < 100 || !new TextDecoder().decode(bytes.subarray(0,40)).includes('ISO-10303-21')) throw new Error('File STEP xuất ra rỗng hoặc không hợp lệ.');
     const output = bytes.slice().buffer;
-    const rawStepMesh = tessellateShape(result);
-    loadScriptOnce('preview-mesh.js?v=20261110-preview1');
-    const builtStepMesh = PreviewMesh.buildFromFlat(rawStepMesh.coords, rawStepMesh.triangles);
-    const stepMesh = {
-      positions: builtStepMesh.positions,
-      normals: builtStepMesh.normals,
-      edges: builtStepMesh.edges,
-      triangles: rawStepMesh.triangles,
-      volume: rawStepMesh.volume
-    };
     say('Hoàn tất chuyển đổi!', 100);
-    postMessage({type:'done',id,data:output,stepMesh,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output,stepMesh.positions.buffer,stepMesh.normals.buffer,stepMesh.edges.buffer]);
+    postMessage({type:'done',id,data:output,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output]);
+    postDone = true;
+    try {
+      const rawStepMesh = tessellateShape(result);
+      loadScriptOnce('preview-mesh.js?v=20261110-preview1');
+      const builtStepMesh = PreviewMesh.buildFromFlat(rawStepMesh.coords, rawStepMesh.triangles);
+      const stepMesh = {
+        positions: builtStepMesh.positions,
+        normals: builtStepMesh.normals,
+        edges: builtStepMesh.edges,
+        triangles: rawStepMesh.triangles,
+        volume: rawStepMesh.volume
+      };
+      postMessage({type:'preview',id,stepMesh},[stepMesh.positions.buffer,stepMesh.normals.buffer,stepMesh.edges.buffer]);
+    } catch (previewErr) {
+      console.error('Preview tessellation error:', previewErr);
+    }
   } catch (err) {
     cachedOc = null;
     cachedWasmBinary = null;
@@ -475,7 +488,13 @@ onmessage = async ({data:job}) => {
   } finally {
     if (oc) { try { oc.FS.unlink(outputPath); } catch {} }
     dispose(...owned);
+    postDone = false;
     busy = false;
+    if (queuedJob) {
+      const nextJob = queuedJob;
+      queuedJob = null;
+      setTimeout(() => onmessage({data: nextJob}), 0);
+    }
   }
 };
 
