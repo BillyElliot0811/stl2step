@@ -33,7 +33,7 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `npx playwright test` và đọc `final-test.log`; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
-## [ ] 7. [auto] Thêm hướng dẫn chạy `node tests/compare-stl-parser.js` vào docs/ai-team/RULES.md
+## [x] 7. [auto] Thêm hướng dẫn chạy `node tests/compare-stl-parser.js` vào docs/ai-team/RULES.md
 - **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `node tests/compare-stl-parser.js` và đọc dòng tổng kết; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
