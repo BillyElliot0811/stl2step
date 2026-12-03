@@ -24,16 +24,20 @@ onmessage = async ({data:job}) => {
   const owned = new Set();
   const keep = value => { owned.add(value); return value; };
   const dispose = (...items) => { for (const item of items.reverse()) { if (item) { try { item.delete(); } catch {} } } };
+  const jobStart = performance.now();
+  const perfLog = (label, start) => console.log(`[perf] ${label}: ${Math.round(performance.now() - start)} ms`);
   let oc;
   // Keep a fixed short MEMFS name for the bundled 1.1.1 string bindings.
   // The user-facing filename is applied to the Blob download in app.js.
   const outputPath = '/out.step';
   try {
     say('Đang kiểm tra và đọc file STL…', 5);
+    const tStl = performance.now();
     loadScriptOnce('stl.js?v=20261109-sliver1');
     const tol = job.tol;
     if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < 1e-7 || tol > 1) throw new Error('Dung sai phải từ 0,0000001 đến 1 mm.');
     const parsed = STL.parse(job.buffer, Boolean(job.repairMesh));
+    perfLog('đọc STL', tStl);
     // Parsing precedes the large WASM load so invalid input fails quickly.
     job.buffer = null;
     const warnings = [];
@@ -42,10 +46,12 @@ onmessage = async ({data:job}) => {
     if (job.fillHoles && !job.repairMesh) throw new Error('Cần bật tiền xử lý trước khi vá lỗ.');
     let preprocessing = null, inputTopology, contactCandidate = null, contactRepair = null, preIssueWarnings = [], curveIssueWarning = null;
     if (job.repairMesh) {
+      const tPre = performance.now();
       say('Đang tiền xử lý: ghép đỉnh, sửa hướng mặt và kiểm tra biên hở…', 10);
       const pre = MeshPreprocess.process(parsed.triangles,{weldTolerance:Math.min(tol,1e-4),fillHoles:Boolean(job.fillHoles),maxHoleDiameter:job.maxHoleDiameter === undefined ? 1 : job.maxHoleDiameter,maxTriangles:STL.MAX_TRIANGLES});
       parsed.triangles = pre.triangles; preprocessing = pre.report; inputTopology = pre.report.after;
       preIssueWarnings = pre.warnings; warnings.push(...pre.warnings);
+      perfLog('tiền xử lý lưới', tPre);
     } else {
       say('Đang phân tích cấu trúc lưới…', 10);
       inputTopology = MeshPreprocess.analyze(parsed.triangles);
@@ -234,6 +240,7 @@ onmessage = async ({data:job}) => {
     const triangles = parsed.triangles;
     const totalTriangles = triangles.length;
     say('Đang dựng ' + totalTriangles.toLocaleString('vi-VN') + ' mặt tam giác…', 55);
+    const tFaces = performance.now();
     for (let i = 0; i < totalTriangles; i++) {
       const items = [];
       const local = v => {items.push(v);return v;};
@@ -252,9 +259,12 @@ onmessage = async ({data:job}) => {
         say('Đang dựng mặt: ' + (i+1).toLocaleString('vi-VN') + '/' + totalTriangles.toLocaleString('vi-VN') + '…', pct);
       }
     }
+    perfLog('dựng mặt', tFaces);
     triangles.length = 0;
     say('Đang khâu các cạnh theo dung sai ' + tol + ' mm…', 82);
+    const tSew = performance.now();
     sewing.Perform(progress);
+    perfLog('khâu cạnh (sewing.Perform)', tSew);
     if (sewing.NbDeletedFaces() > 0) throw new Error('Dung sai làm mất mặt nhỏ khi khâu. Hãy giảm dung sai và thử lại.');
     let shape = keep(sewing.SewedShape());
     if (shape.IsNull() || !count(shape,types.TopAbs_FACE)) throw new Error('Không tạo được hình học từ lưới STL.');
@@ -276,6 +286,7 @@ onmessage = async ({data:job}) => {
     }
     if (multipleEdges) warnings.push('Lưới có cạnh dùng chung bất thường (non-manifold); kết quả được giữ dạng mặt/vỏ.');
     if (job.refine) {
+      const tUnify = performance.now();
       say('Đang gộp các mặt đồng phẳng…', 88);
       const unify = keep(new oc.ShapeUpgrade_UnifySameDomain_2(shape,true,true,false));
       unify.SetLinearTolerance(tol);
@@ -289,8 +300,10 @@ onmessage = async ({data:job}) => {
       }
       if (refineSafe) shape = refined;
       else warnings.push('Không gộp được mặt an toàn; giữ nguyên các mặt đã khâu.');
+      perfLog('UnifySameDomain', tUnify);
     }
     say('Đang kiểm tra vỏ kín và tạo khối…', 92);
+    const tSolid = performance.now();
     const builder = keep(new oc.BRep_Builder());
     result = keep(new oc.TopoDS_Compound());
     builder.MakeCompound(result);
@@ -327,6 +340,7 @@ onmessage = async ({data:job}) => {
       }
       if (!madeSolid) { builder.Add(result,shell); openShells++; }
     }
+    perfLog('tạo solid / ShapeFix', tSolid);
     if (result.NbChildren() === 0) throw new Error('Kết quả không có mặt hoặc vỏ hợp lệ.');
     if (!valid(result)) throw new Error('Hình học sau khi khâu chưa hợp lệ. Hãy sửa lưới STL hoặc thử dung sai nhỏ hơn.');
     faces = count(result,types.TopAbs_FACE);
@@ -406,6 +420,7 @@ onmessage = async ({data:job}) => {
       };
     }
     say('Đang xuất file STEP…', 96);
+    const tWrite = performance.now();
     const writer = keep(new oc.STEPControl_Writer_1());
     const success = oc.IFSelect_ReturnStatus.IFSelect_RetDone.value;
     const status = writer.Transfer(result,oc.STEPControl_StepModelType.STEPControl_AsIs,true);
@@ -414,6 +429,7 @@ onmessage = async ({data:job}) => {
     const bytes = oc.FS.readFile(outputPath);
     if (bytes.length < 100 || !new TextDecoder().decode(bytes.subarray(0,40)).includes('ISO-10303-21')) throw new Error('File STEP xuất ra rỗng hoặc không hợp lệ.');
     const output = bytes.slice().buffer;
+    perfLog('ghi STEP', tWrite);
     const rawStepMesh = tessellateShape(result);
     loadScriptOnce('preview-mesh.js?v=20261110-preview1');
     const builtStepMesh = PreviewMesh.buildFromFlat(rawStepMesh.coords, rawStepMesh.triangles);
@@ -424,6 +440,7 @@ onmessage = async ({data:job}) => {
       triangles: rawStepMesh.triangles,
       volume: rawStepMesh.volume
     };
+    console.log(`[perf] tổng: ${Math.round(performance.now() - jobStart)} ms, số mặt: ${faces}`);
     say('Hoàn tất chuyển đổi!', 100);
     postMessage({type:'done',id,data:output,stepMesh,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output,stepMesh.positions.buffer,stepMesh.normals.buffer,stepMesh.edges.buffer]);
   } catch (err) {
