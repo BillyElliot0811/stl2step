@@ -19,8 +19,8 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí (đã đạt)**: `index.html` có `#stepCanvas` và `#stepMessage` trong `.viewport.dual`; ở 1366×768 hai canvas cùng hàng, chiều rộng chênh dưới 5 px; ở 600×900 khung STEP nằm dưới khung STL (kiểm tra trong `tests/stl-step-frame.spec.js`).
 - **Phạm vi**: `index.html`, `workspace.css`, `tests/`
 
-## [ ] 4b. Render STEP vào `#stepCanvas`
-- **Tiêu chí**: sau khi chuyển `cube.stl`, `#stepCanvas` có hơn 1% pixel không phải nền; lưới tessellate từ STEP có số tam giác lớn hơn 0; thể tích lưới STEP lệch không quá 0.3% so với lưới STL nguồn.
+## [x] 4b. Render STEP vào `#stepCanvas`
+- **Tiêu chí (đã đạt)**: sau khi chuyển `cube.stl`, `#stepCanvas` có > 1% pixel không phải nền (đo 30.32%); lưới tessellate từ STEP có số tam giác > 0 (12); thể tích lưới STEP lệch ≤ 0.3% so với lưới STL nguồn (đo 0.0000%) (kiểm tra trong `tests/step-preview.spec.js`).
 - **Phạm vi**: `worker.js`, `app.js`, `preview-mesh.js`, `preview.js`, `tests/`
 
 ## [ ] 5. Giao diện gọn hơn: bố cục hai cột, trạng thái từng bước, lỗi có thẻ hướng dẫn
