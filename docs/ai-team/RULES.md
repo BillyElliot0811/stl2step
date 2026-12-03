@@ -17,3 +17,8 @@
 - Xem kết quả chi tiết của lần chạy kiểm thử trong file `final-test.log`.
 - Để so sánh hiệu năng bộ phân giải STL, chạy lệnh: `node tests/compare-stl-parser.js` và đọc dòng tổng kết ở cuối.
 - Để sinh lại fixture, sử dụng lệnh: `node tests/make-fixtures.js`. Tuyệt đối không commit các fixture tạm.
+
+## Quy trình đọc log hiệu năng ([perf])
+- Mở Console của trình duyệt (F12 hoặc Ctrl+Shift+I).
+- Sử dụng thanh lọc (filter) để lọc các dòng chứa tag `[perf]`.
+- Ghi lại các dòng thời gian (timestamps) cho từng giai đoạn xử lý để theo dõi hiệu năng.
