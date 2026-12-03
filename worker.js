@@ -286,6 +286,32 @@ onmessage = async ({data:job}) => {
       sewing.SetMaxTolerance(Math.max(sewTol * 2, 0.05));
       for (const cylFace of cylFacesToSew) sewing.Add(cylFace);
     }
+    let planeMergedCount = 0;
+    if (job.refine && !(contactCandidate && contactCandidate.eligible)) {
+      try {
+        loadScriptOnce('plane-merge.js');
+        const planeDetect = PlaneMerge.detect(triangles, { skipSet: replacedTris, angTol: 1e-4, distTol: tol, minTriangles: 2 });
+        if (planeDetect.groups.length > 0) {
+          say('Đang gộp ' + planeDetect.groups.length.toLocaleString('vi-VN') + ' nhóm mặt đồng phẳng…', 52);
+          const sft = keep(new oc.ShapeFix_ShapeTolerance());
+          for (let gi = 0; gi < planeDetect.groups.length; gi++) {
+            const grp = planeDetect.groups[gi];
+            const items = [];
+            const local = v => { items.push(v); return v; };
+            try {
+              const pFace = PlaneMerge.buildPlanarFace(oc, grp, planeDetect.vertices, sft, local);
+              sewing.Add(pFace);
+              for (let ti = 0; ti < grp.triIds.length; ti++) replacedTris.add(grp.triIds[ti]);
+              planeMergedCount++;
+            } catch (pErr) {
+              if (typeof pErr === 'number' || pErr instanceof WebAssembly.RuntimeError) throw pErr;
+            } finally { dispose(...items); }
+          }
+        }
+      } catch (pmErr) {
+        if (typeof pmErr === 'number' || pmErr instanceof WebAssembly.RuntimeError) throw pmErr;
+      }
+    }
     say('Đang dựng ' + totalTriangles.toLocaleString('vi-VN') + ' mặt tam giác…', 55);
     for (let i = 0; i < totalTriangles; i++) {
       if (replacedTris.has(i)) continue;
@@ -339,7 +365,7 @@ onmessage = async ({data:job}) => {
       }
     }
     if (multipleEdges) warnings.push('Lưới có cạnh dùng chung bất thường (non-manifold); kết quả được giữ dạng mặt/vỏ.');
-    if (job.refine && !(cylinderRecovery && cylinderRecovery.builtPatchesCount > 0)) {
+    if (job.refine && planeMergedCount === 0 && !(cylinderRecovery && cylinderRecovery.builtPatchesCount > 0)) {
       say('Đang gộp các mặt đồng phẳng…', 88);
       const unify = keep(new oc.ShapeUpgrade_UnifySameDomain_2(shape,true,true,false));
       unify.SetLinearTolerance(tol);
