@@ -187,7 +187,7 @@ onmessage = async ({data:job}) => {
       } finally { explorer.delete(); }
       return {min,max};
     }
-    let result, faces, allSolid, solids = 0, openShells = 0, reconstruction = null;
+    let result, faces, allSolid, solids = 0, openShells = 0, reconstruction = null, cylinderRecovery = null;
     if(job.recoverCurves && topologySafe){
       let candidate=null;
       try{
@@ -236,12 +236,59 @@ onmessage = async ({data:job}) => {
       }
     }
     if (!result) {
-    const sewing = keep(new oc.BRepBuilderAPI_Sewing(tol,true,true,true,false));
     const progress = keep(new oc.Handle_Message_ProgressIndicator_1());
     const triangles = parsed.triangles;
     const totalTriangles = triangles.length;
+    const replacedTris = new Set();
+    const cylFacesToSew = [];
+    if (job.recoverCurves && job.recoverCylinders === true) {
+      try {
+        loadScriptOnce('cylinder-recover.js');
+        const cylDetect = CylinderRecover.detect(triangles, { minTriangles: 50, maxError: 0.015 });
+        const builtPatches = [];
+        const failedPatches = [];
+        for (let pi = 0; pi < cylDetect.patches.length; pi++) {
+          const patch = cylDetect.patches[pi];
+          try {
+            const cylFace = CylinderRecover.buildCylinderFace(oc, patch, cylDetect.vertices, keep);
+            cylFacesToSew.push(cylFace);
+            for (const tid of patch.triIds) replacedTris.add(tid);
+            builtPatches.push({
+              axis: patch.fit.axis,
+              origin: patch.fit.origin,
+              radius: patch.fit.radius,
+              rms: patch.fit.rms,
+              maxErr: patch.fit.maxErr,
+              triangles: patch.triIds.length,
+              isInward: patch.isInward
+            });
+          } catch (patchErr) {
+            if (typeof patchErr === 'number' || patchErr instanceof WebAssembly.RuntimeError) throw patchErr;
+            failedPatches.push({ radius: patch.fit.radius, triangles: patch.triIds.length, reason: patchErr.message || String(patchErr) });
+          }
+        }
+        cylinderRecovery = {
+          detectedGroups: cylDetect.groups.length,
+          detectedPatches: cylDetect.patches.length,
+          builtPatchesCount: builtPatches.length,
+          replacedTriangles: replacedTris.size,
+          builtPatches,
+          failedPatches
+        };
+      } catch (cylErr) {
+        if (typeof cylErr === 'number' || cylErr instanceof WebAssembly.RuntimeError) throw cylErr;
+        warnings.push('Không áp dụng khôi phục mặt trụ lớn: ' + (cylErr.message || cylErr));
+      }
+    }
+    const sewTol = cylFacesToSew.length > 0 ? Math.max(tol, 0.01) : tol;
+    const sewing = keep(new oc.BRepBuilderAPI_Sewing(sewTol,true,true,true,false));
+    if (cylFacesToSew.length > 0) {
+      sewing.SetMaxTolerance(Math.max(sewTol * 2, 0.05));
+      for (const cylFace of cylFacesToSew) sewing.Add(cylFace);
+    }
     say('Đang dựng ' + totalTriangles.toLocaleString('vi-VN') + ' mặt tam giác…', 55);
     for (let i = 0; i < totalTriangles; i++) {
+      if (replacedTris.has(i)) continue;
       const items = [];
       const local = v => {items.push(v);return v;};
       try {
@@ -265,6 +312,16 @@ onmessage = async ({data:job}) => {
     if (sewing.NbDeletedFaces() > 0) throw new Error('Dung sai làm mất mặt nhỏ khi khâu. Hãy giảm dung sai và thử lại.');
     let shape = keep(sewing.SewedShape());
     if (shape.IsNull() || !count(shape,types.TopAbs_FACE)) throw new Error('Không tạo được hình học từ lưới STL.');
+    if (cylinderRecovery && cylinderRecovery.builtPatchesCount > 0) {
+      const sf = keep(new oc.ShapeFix_Shape_2(shape));
+      sf.SetPrecision(sewTol);
+      sf.SetMaxTolerance(Math.max(0.05, sewTol * 5));
+      sf.Perform(progress);
+      const fixedShape = keep(sf.Shape());
+      if (!fixedShape.IsNull() && count(fixedShape, types.TopAbs_FACE) === count(shape, types.TopAbs_FACE)) {
+        shape = fixedShape;
+      }
+    }
     let multipleEdges = sewing.NbMultipleEdges();
     if (contactCandidate && contactCandidate.eligible && count(shape,types.TopAbs_SHELL) === 1) {
       say('Đang tách các cạnh chạm bằng rãnh nhỏ trong sai lệch cho phép…', 85);
@@ -282,7 +339,7 @@ onmessage = async ({data:job}) => {
       }
     }
     if (multipleEdges) warnings.push('Lưới có cạnh dùng chung bất thường (non-manifold); kết quả được giữ dạng mặt/vỏ.');
-    if (job.refine) {
+    if (job.refine && !(cylinderRecovery && cylinderRecovery.builtPatchesCount > 0)) {
       say('Đang gộp các mặt đồng phẳng…', 88);
       const unify = keep(new oc.ShapeUpgrade_UnifySameDomain_2(shape,true,true,false));
       unify.SetLinearTolerance(tol);
@@ -422,7 +479,7 @@ onmessage = async ({data:job}) => {
     if (bytes.length < 100 || !new TextDecoder().decode(bytes.subarray(0,40)).includes('ISO-10303-21')) throw new Error('File STEP xuất ra rỗng hoặc không hợp lệ.');
     const output = bytes.slice().buffer;
     say('Hoàn tất chuyển đổi!', 100);
-    postMessage({type:'done',id,data:output,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output]);
+    postMessage({type:'done',id,data:output,info:{triangles:parsed.total,faces,solid:allSolid,solids,shells:openShells,skipped:parsed.skipped,warnings,reconstruction,cylinderRecovery,preprocessing,inputTopology,contactRepair,contactDetection:contactCandidate ? {eligible:contactCandidate.eligible,reason:contactCandidate.reason,contacts:contactCandidate.contacts.length} : null}},[output]);
     postDone = true;
     try {
       const rawStepMesh = tessellateShape(result);
