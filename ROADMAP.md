@@ -41,7 +41,7 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `node tests/make-fixtures.js` để sinh lại fixture và không commit fixture tạm; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
-## [ ] 9. [auto] Thêm quy trình đọc log `[perf]` vào docs/ai-team/RULES.md
+## [x] 9. [auto] Thêm quy trình đọc log `[perf]` vào docs/ai-team/RULES.md
 - **Tiêu chí**: RULES.md có một mục hướng dẫn mở console trình duyệt, lọc theo `[perf]`, và ghi lại các dòng thời gian từng giai đoạn; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
