@@ -45,7 +45,7 @@ Mỗi mục có: Tiêu chí (đo được) và Phạm vi (chỉ được sửa c
 - **Tiêu chí**: RULES.md có một mục hướng dẫn mở console trình duyệt, lọc theo `[perf]`, và ghi lại các dòng thời gian từng giai đoạn; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
-## [ ] 10. [auto] Thêm quy trình kiểm tra diff ROADMAP sau mỗi PR vào docs/ai-team/RULES.md
+## [x] 10. [auto] Thêm quy trình kiểm tra diff ROADMAP sau mỗi PR vào docs/ai-team/RULES.md
 - **Tiêu chí**: RULES.md có một mục hướng dẫn chạy `git diff origin/main -- ROADMAP.md` sau khi merge và xác nhận chỉ một dòng `[auto]` đổi trạng thái; không đổi quy tắc hiện có.
 - **Phạm vi**: `docs/ai-team/RULES.md`
 
