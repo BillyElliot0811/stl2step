@@ -287,6 +287,7 @@ onmessage = async ({data:job}) => {
       for (const cylFace of cylFacesToSew) sewing.Add(cylFace);
     }
     let planeMergedCount = 0;
+    let planeFailedCount = 0;
     if (job.refine && !(contactCandidate && contactCandidate.eligible)) {
       try {
         loadScriptOnce('plane-merge.js');
@@ -305,13 +306,29 @@ onmessage = async ({data:job}) => {
               planeMergedCount++;
             } catch (pErr) {
               if (typeof pErr === 'number' || pErr instanceof WebAssembly.RuntimeError) throw pErr;
+              planeFailedCount++;
             } finally { dispose(...items); }
+          }
+          if (planeFailedCount > 0) {
+            warnings.push('Có ' + planeFailedCount + ' nhóm mặt đồng phẳng không gộp được; giữ nguyên dạng tam giác.');
           }
         }
       } catch (pmErr) {
         if (typeof pmErr === 'number' || pmErr instanceof WebAssembly.RuntimeError) throw pmErr;
+        warnings.push('Không áp dụng gộp nhóm mặt đồng phẳng trực tiếp: ' + (pmErr.message || pmErr));
       }
     }
+    let stlMeshVolume = 0;
+    for (let i = 0; i < totalTriangles; i++) {
+      const t = triangles[i];
+      const a = t[0], b = t[1], c = t[2];
+      stlMeshVolume += (
+        a[0] * (b[1] * c[2] - b[2] * c[1]) +
+        a[1] * (b[2] * c[0] - b[0] * c[2]) +
+        a[2] * (b[0] * c[1] - b[1] * c[0])
+      );
+    }
+    stlMeshVolume = Math.abs(stlMeshVolume) / 6;
     say('Đang dựng ' + totalTriangles.toLocaleString('vi-VN') + ' mặt tam giác…', 55);
     for (let i = 0; i < totalTriangles; i++) {
       if (replacedTris.has(i)) continue;
@@ -394,16 +411,13 @@ onmessage = async ({data:job}) => {
       if (boxes[i].min.every((v,k)=>v <= boxes[j].max[k]+tol && boxes[j].min[k] <= boxes[i].max[k]+tol)) { ambiguous.add(i);ambiguous.add(j); }
     }
     if (ambiguous.size || shells.length > 256) warnings.push('Có các vỏ với vùng bao chồng lấn hoặc quá nhiều vỏ: giữ dạng vỏ vì chưa xác định chắc quan hệ giữa chúng và các lỗ rỗng.');
+    let fastSolidValidatedCount = 0;
     for (let i=0;i<shells.length;i++) {
       let shell = keep(oc.TopoDS.Shell_1(shells[i]));
-      const fix = keep(new oc.ShapeFix_Shell_1());
-      fix.FixFaceOrientation(shell,true,false);
-      const fixed = keep(fix.Shell());
-      const orientationSafe = !fixed.IsNull() && fix.NbShells() <= 1 && count(fixed,types.TopAbs_FACE) === count(shell,types.TopAbs_FACE);
-      if (orientationSafe) shell = fixed;
-      else warnings.push('Không thể sửa hướng mặt an toàn cho một vỏ; giữ nguyên vỏ đó.');
       let madeSolid = false;
-      if ((topologySafe || contactRepair) && orientationSafe && !multipleEdges && shells.length <= 256 && !ambiguous.has(i) && oc.BRep_Tool.IsClosed_1(shell)) {
+      const canMakeSolid = (topologySafe || contactRepair) && !multipleEdges && shells.length <= 256 && !ambiguous.has(i);
+      const refVol = contactRepair ? contactRepair.volume : (shells.length === 1 ? stlMeshVolume : 0);
+      if (canMakeSolid && shells.length === 1 && refVol > 1e-18 && oc.BRep_Tool.IsClosed_1(shell)) {
         const maker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shell));
         if (maker.IsDone()) {
           const solid = keep(maker.Solid());
@@ -411,14 +425,41 @@ onmessage = async ({data:job}) => {
             const props = keep(new oc.GProp_GProps_1());
             oc.BRepGProp.VolumeProperties_1(solid,props,true,false,false);
             const volume = props.Mass();
-            if (Number.isFinite(volume) && volume > 1e-18) { builder.Add(result,solid); solids++; madeSolid=true; }
+            const volMatches = Number.isFinite(volume) && volume > 1e-18 && Math.abs(volume - refVol) / refVol <= 0.003;
+            if (volMatches && valid(solid)) {
+              builder.Add(result,solid);
+              solids++;
+              fastSolidValidatedCount++;
+              madeSolid = true;
+            }
+          }
+        }
+      }
+      if (!madeSolid) {
+        const fix = keep(new oc.ShapeFix_Shell_1());
+        fix.FixFaceOrientation(shell,true,false);
+        const fixed = keep(fix.Shell());
+        const orientationSafe = !fixed.IsNull() && fix.NbShells() <= 1 && count(fixed,types.TopAbs_FACE) === count(shell,types.TopAbs_FACE);
+        if (orientationSafe) shell = fixed;
+        else warnings.push('Không thể sửa hướng mặt an toàn cho một vỏ; giữ nguyên vỏ đó.');
+        if (canMakeSolid && orientationSafe && oc.BRep_Tool.IsClosed_1(shell)) {
+          const maker = keep(new oc.BRepBuilderAPI_MakeSolid_3(shell));
+          if (maker.IsDone()) {
+            const solid = keep(maker.Solid());
+            if (oc.BRepLib.OrientClosedSolid(solid)) {
+              const props = keep(new oc.GProp_GProps_1());
+              oc.BRepGProp.VolumeProperties_1(solid,props,true,false,false);
+              const volume = props.Mass();
+              if (Number.isFinite(volume) && volume > 1e-18) { builder.Add(result,solid); solids++; madeSolid=true; }
+            }
           }
         }
       }
       if (!madeSolid) { builder.Add(result,shell); openShells++; }
     }
     if (result.NbChildren() === 0) throw new Error('Kết quả không có mặt hoặc vỏ hợp lệ.');
-    if (!valid(result)) throw new Error('Hình học sau khi khâu chưa hợp lệ. Hãy sửa lưới STL hoặc thử dung sai nhỏ hơn.');
+    const allChildrenAlreadyValidated = fastSolidValidatedCount === result.NbChildren() && looseFaces.length === 0;
+    if (!allChildrenAlreadyValidated && !valid(result)) throw new Error('Hình học sau khi khâu chưa hợp lệ. Hãy sửa lưới STL hoặc thử dung sai nhỏ hơn.');
     faces = count(result,types.TopAbs_FACE);
     if (!faces) throw new Error('Kết quả không chứa mặt nào.');
     allSolid = solids > 0 && openShells === 0 && looseFaces.length === 0;
